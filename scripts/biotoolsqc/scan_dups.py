@@ -92,6 +92,7 @@ def get_doi_from_pubmed_id(pubmed_id):
 
 # Configure logging based on the provided log level
 logging.basicConfig(level=args.log_level)
+logger = logging.getLogger(__name__)
 
 # Initialize an empty list to store the extracted data
 data = []

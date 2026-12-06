@@ -144,8 +144,7 @@ def main():
         softwares = get_software_list(connection)
         total = len(softwares)
         graph = Graph()
-        count = 0
-        for s in softwares:
+        for count, s in enumerate(softwares):
             if count > 10:
                 break
 
@@ -199,7 +198,7 @@ def main():
                 )
 
             import_to_graph(graph, node_ld)
-            count += 1  # noqa: SIM113
+            count += 1
         if os.path.isfile(out_filename):
             os.remove(out_filename)
         graph.serialize(format="turtle", destination=out_filename)
@@ -209,8 +208,7 @@ def main():
         softwares = get_software_list(connection)
         total = len(softwares)
         graph = Graph()
-        count = 0
-        for s in softwares:
+        for count, s in enumerate(softwares):
             sys.stdout.buffer.write(
                 b"Exporting "
                 + s["title"].encode("utf-8")
@@ -261,7 +259,7 @@ def main():
                 )
 
             import_to_graph(graph, node_ld)
-            count += 1  # noqa: SIM113
+            count += 1
         if os.path.isfile(out_filename):
             os.remove(out_filename)
         graph.serialize(format="turtle", destination=out_filename)
@@ -759,12 +757,16 @@ def rdfize(json_entry):
 
         for item in entry["created"]:
             if item["value"]:
-                date = datetime.datetime.fromtimestamp(item["value"])  # noqa: DTZ006
+                date = datetime.datetime.fromtimestamp(
+                    item["value"], tz=datetime.timezone.utc
+                )
                 entry["dateCreated"] = str(date.isoformat())
 
         for item in entry["changed"]:
             if item["value"]:
-                date = datetime.datetime.fromtimestamp(item["value"])  # noqa: DTZ006
+                date = datetime.datetime.fromtimestamp(
+                    item["value"], tz=datetime.timezone.utc
+                )
                 entry["dateModified"] = str(date.isoformat())
 
     except KeyError as e:
@@ -787,7 +789,7 @@ def import_to_graph(graph, raw_jld):
     try:
         g = graph
         g.parse(data=raw_jld, format="json-ld")
-    except Exception:  # noqa: BLE001 - deliberate catch-all in batch script
+    except Exception:
         print("Exception!")
         sys.exit(-1)
     # print(g.serialize(format='turtle').decode('utf-8'))

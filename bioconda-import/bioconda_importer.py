@@ -60,7 +60,7 @@ def parse_bioconda(directory):
                 )
             )
             data[str(p.absolute())] = conda
-        except Exception as e:  # noqa: BLE001 - deliberate catch-all in batch script
+        except Exception as e:
             print(f"Error processing {p}: {type(e).__name__}: {e!s}")
             continue
 

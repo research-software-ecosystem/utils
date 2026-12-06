@@ -121,7 +121,7 @@ def retrieve(version, filters=None):
                 )
                 with open(citation_path, "w") as write_file:
                     write_file.write(citation_html)
-            except Exception as e:  # noqa: BLE001 - deliberate catch-all in batch script
+            except Exception as e:
                 logger.error(f"Error fetching citation for {package_name}: {e}")
         except OSError as e:
             logger.error(f"Error saving package {package_name}: {e}")

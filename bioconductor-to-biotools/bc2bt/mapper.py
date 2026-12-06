@@ -35,6 +35,7 @@ levels = {
     "NOTSET": logging.NOTSET,
 }
 logging.basicConfig(level=levels.get(log_level, logging.INFO))
+logger = logging.getLogger(__name__)
 
 
 def remove_protocol(url: str) -> str:
@@ -64,7 +65,7 @@ def normalize_bioconductor_url(url: str) -> str:
 
         return url
 
-    except Exception:  # noqa: BLE001 - deliberate catch-all in batch script
+    except Exception:
         return url
 
 
@@ -136,7 +137,7 @@ def load_json(filepath: str) -> dict | None:
     try:
         with open(filepath, "r", encoding="utf-8") as file:
             return json.load(file)
-    except Exception as e:  # noqa: BLE001 - deliberate catch-all in batch script
+    except Exception as e:
         logger.error(f"Error loading {filepath}: {e}")
         return None
 

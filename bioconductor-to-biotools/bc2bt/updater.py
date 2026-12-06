@@ -206,10 +206,10 @@ class Updater:
                 # link replaced a populated `publication` list with [] --
                 # losing the references and producing a record bio.tools
                 # refuses, since it accepts the field absent but not empty.
-                logger.debug("keeping existing %s; Bioconductor sent nothing", field)
+                logger.debug(f"keeping existing {field}; Bioconductor sent nothing")
                 continue
             if field in FILL_ONLY_FIELDS and merged_data.get(field):
-                logger.debug("keeping existing %s rather than overwriting", field)
+                logger.debug(f"keeping existing {field} rather than overwriting")
                 continue
             merged_data[field] = incoming
 
@@ -218,7 +218,7 @@ class Updater:
         # records already carrying "publication": [], which would otherwise
         # survive untouched now that the converter no longer emits it.
         for field in [k for k, v in merged_data.items() if v in ([], {})]:
-            logger.debug("dropping empty %s", field)
+            logger.debug(f"dropping empty {field}")
             del merged_data[field]
 
         # Merge collectionID: ensure "BioConductor" is included
@@ -278,7 +278,7 @@ class Updater:
             try:
                 created_path = self.create_entry(new_file_path, str(self.bt_files_dir))
                 summary["created"].append(created_path)
-            except Exception as e:  # noqa: BLE001 - deliberate catch-all in batch script
+            except Exception as e:
                 logger.error(f"Error creating entry from {new_file_path}: {e}")
                 summary["errors"].append({"file": new_file_path, "error": str(e)})
 
@@ -305,7 +305,7 @@ class Updater:
                         "target": updated_path,
                     }
                 )
-            except Exception as e:  # noqa: BLE001 - deliberate catch-all in batch script
+            except Exception as e:
                 logger.error(
                     f"Error updating {existing_file} from {converted_file}: {e}"
                 )

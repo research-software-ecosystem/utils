@@ -13,6 +13,8 @@ logger = logging.getLogger(__name__)
 HEADERS = {"Content-Type": "application/json", "Accept": "application/json"}
 HOST = "http://localhost:8000/"
 
+logger = logging.getLogger(__name__)
+
 
 def login(user, password):
     payload = {"username": user, "password": password}

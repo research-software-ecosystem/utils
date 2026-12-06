@@ -101,6 +101,6 @@ def get_publication_metadata(doi):
             "title": title,
         }
 
-    except Exception as e:  # noqa: BLE001 - deliberate catch-all in batch script
+    except Exception as e:
         logger.error(f"Error fetching metadata for DOI {doi}: {e!s}")
         return None

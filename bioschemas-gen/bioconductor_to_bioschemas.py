@@ -214,7 +214,7 @@ def rdfize(data) -> Graph:
         # print(g.serialize(format='json-ld'))
         return g
 
-    except Exception as e:  # noqa: BLE001 - deliberate catch-all in batch script
+    except Exception as e:
         print("PARSING ERROR for:")
         print(prefix + "\n" + triples)
         print(e)

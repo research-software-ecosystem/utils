@@ -14,6 +14,7 @@ HOST = "https://bio.tools"
 TOOL_API_URL = f"{HOST}/api/tool/"
 
 logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 
 def drop_edam_labels(payload):
