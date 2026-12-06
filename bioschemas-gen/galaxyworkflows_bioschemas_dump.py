@@ -86,6 +86,7 @@ def rdfize(data) -> Graph:
                 #     triples += f'{package_uri} schema:identifier "{entry["id"]}" .\n'
 
                 if "doi" in entry:
+                    # if validators.url({entry["doi"]}):
                     triples += f'{package_uri} schema:citation "{entry["doi"]}" .\n'
 
                 if "latest_version" in entry:

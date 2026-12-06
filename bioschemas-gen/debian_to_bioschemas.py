@@ -101,7 +101,7 @@ def rdfize(data) -> Graph:
 
             ## Minimum
             # dc:conformsTo
-            triples += f'{package_uri} schema:conformsTo "https://bioschemas.org/profiles/ComputationalTool/1.0-RELEASE" .\n'
+            triples += f"{package_uri} schema:conformsTo <https://bioschemas.org/profiles/ComputationalTool/1.0-RELEASE> .\n"
 
             # description
             if description:
@@ -132,7 +132,7 @@ def rdfize(data) -> Graph:
 
             # citation
             for doi in dois:
-                triples += f'{package_uri} schema:citation "{doi}" .\n'
+                triples += f"{package_uri} schema:citation <{doi}> .\n"
 
             # featureList, input, output
             if "edam_scopes" in data:
@@ -261,7 +261,10 @@ def rdfize(data) -> Graph:
 
 def get_debian_files_in_repo():
     tools = []
-    tools.extend(glob.glob("../../content/data/*/*.debian.yaml"))
+    # for data_file in glob.glob("../../content/data/*/*.debian.yaml"):
+    for data_file in glob.glob("../../content/imports/debian-med/*.debian.yaml"):
+        if "ncbi-blast+-legacy" not in data_file:
+            tools.append(data_file)
     return tools
 
 

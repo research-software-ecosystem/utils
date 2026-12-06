@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 import requests
+import validators
 import yaml
 from rdflib import Graph
 
@@ -109,7 +110,7 @@ def rdfize(data) -> Graph:
             # triples += f"{package_uri} rdf:type schema:SoftwareSourceCode .\n"
 
             ## Minimum
-            triples += f'{package_uri} schema:conformsTo "https://bioschemas.org/profiles/ComputationalTool/1.0-RELEASE" .\n'
+            triples += f"{package_uri} schema:conformsTo <https://bioschemas.org/profiles/ComputationalTool/1.0-RELEASE> .\n"
 
             if "description" in data:
                 triples += (
@@ -120,8 +121,10 @@ def rdfize(data) -> Graph:
 
             triples += f'{package_uri} schema:name "{data["name"]}" .\n'
 
-            if "home_url" in data and data["home_url"] != "Not available":
-                triples += f'{package_uri} schema:url "{data["home_url"]}" .\n'
+            if "home_url" in data and validators.url(
+                data["home_url"]
+            ):  # data["home_url"] != "Not available":
+                triples += f"{package_uri} schema:url <{data['home_url']}> .\n"
 
             ## Recommended
 
@@ -133,7 +136,7 @@ def rdfize(data) -> Graph:
 
             if dois:
                 for doi in dois:
-                    triples += f'{package_uri} schema:citation "{doi}" .\n'
+                    triples += f"{package_uri} schema:citation <{doi}> .\n"
 
             # featureList
 

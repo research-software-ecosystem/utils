@@ -8,6 +8,8 @@ import requests
 from boltons.iterutils import remap
 from bs4 import BeautifulSoup
 
+logger = logging.getLogger(__name__)
+
 HEADERS = {"Content-Type": "application/json", "Accept": "application/json"}
 HOST = "http://localhost:8000/"
 
@@ -34,8 +36,8 @@ def run_upload(token, user):
     for biotools_json_file in glob.glob("../content/data/*/*.biotools.json"):
         try:
             logger.debug(f"uploading {biotools_json_file}...")
-            with open(biotools_json_file) as f:
-                payload_dict = json.load(f)
+            with open(biotools_json_file) as fh:
+                payload_dict = json.load(fh)
             payload_dict["editPermission"]["authors"] = [user]
             payload_dict = remap(payload_dict, lambda p, k, v: k != "term")
             response = requests.post(url, headers=headers, json=payload_dict)

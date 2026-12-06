@@ -8,6 +8,8 @@ import pandas as pd
 from Bio import Entrez
 from tqdm import tqdm
 
+logger = logging.getLogger(__name__)
+
 # PMID->DOI cache
 
 CACHE_FILE = "pmid_doi_cache.json"

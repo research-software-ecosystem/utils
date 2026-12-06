@@ -22,6 +22,8 @@ import pandas as pd
 from tqdm import tqdm
 from upsetplot import UpSet, from_indicators
 
+logger = logging.getLogger(__name__)
+
 # Configure logging
 log_level = os.getenv("LOG_LEVEL", "INFO").upper()
 levels = {

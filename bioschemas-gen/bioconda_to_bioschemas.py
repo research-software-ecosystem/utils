@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 
 import requests
+import validators
 import yaml
 from rdflib import Graph
 
@@ -18,7 +19,7 @@ def getBiotoolsId(bioconda_data) -> str:
     """
     Get the bio.tools ID from the bioconda data.
     """
-    if "extra" in bioconda_data:
+    if bioconda_data.get("extra"):
         if "identifiers" in bioconda_data["extra"]:
             for id in bioconda_data["extra"]["identifiers"]:
                 if id.lower().startswith("biotools:"):
@@ -26,13 +27,11 @@ def getBiotoolsId(bioconda_data) -> str:
         else:
             print("WARNING: no biotools identifiers found in bioconda data.")
             return None
-    if id:
-        biotools_name = id.lower().split("biotools:", 1)[-1]
-        api_url = f"https://bio.tools/api/tool/{biotools_name}/?format=json"
-        if not urlExists(api_url):
-            print(
-                f"WARNING: biotools ID {id} does not exist in bio.tools. Biotools identifier will be skipped. \n"
-            )
+    # if id:
+    #     biotools_name = id.lower().split("biotools:", 1)[-1]
+    #     api_url = f"https://bio.tools/api/tool/{biotools_name}/?format=json"
+    #     if not urlExists(api_url):
+    #         print(f"WARNING: biotools ID {id} does not exist in bio.tools. Biotools identifier will be skipped. \n")
 
 
 def getCitation(bioconda_data) -> list:
@@ -40,9 +39,10 @@ def getCitation(bioconda_data) -> list:
     Get DOIs from the bioconda data.
     """
     res = []
-    if "extra" in bioconda_data and "identifiers" in bioconda_data["extra"]:
+    if bioconda_data.get("extra") and "identifiers" in bioconda_data["extra"]:
         for id in bioconda_data["extra"]["identifiers"]:
             if id.lower().startswith("doi:"):
+                # id = id.strip("doi:")
                 res.append(id)
     if len(res) > 0:
         return res
@@ -79,25 +79,17 @@ def getDependencies(bioconda_data) -> list:
     Get host dependencies from the bioconda data.
     """
     res = []
-    if "requirements" in bioconda_data:
-        if (
-            "host" in bioconda_data["requirements"]
-            and bioconda_data["requirements"]["host"]
-        ):
-            # pkg = pkg.split(' ', 1)[0]
-            res.extend(bioconda_data["requirements"]["host"])
-        if (
-            "run" in bioconda_data["requirements"]
-            and bioconda_data["requirements"]["run"]
-        ):
-            # pkg = pkg.split(' ', 1)[0]
-            res.extend(bioconda_data["requirements"]["run"])
-        if (
-            "build" in bioconda_data["requirements"]
-            and bioconda_data["requirements"]["build"]
-        ):
-            # pkg = pkg.split(' ', 1)[0]
-            res.extend(bioconda_data["requirements"]["build"])
+    requirement_types = ["host", "run", "build"]
+    if bioconda_data.get("requirements"):
+        for requirement_type in requirement_types:
+            if (
+                requirement_type in bioconda_data["requirements"]
+                and bioconda_data["requirements"][requirement_type]
+            ):
+                for pkg in bioconda_data["requirements"][requirement_type]:
+                    if pkg:
+                        pkg = pkg.split(" ", 1)[0]
+                        res.append(pkg)
     if len(res) > 0:
         return res
     return None
@@ -108,7 +100,7 @@ def getIdentifiers(bioconda_data) -> list:
     Get other identifiers from the bioconda data.
     """
     res = []
-    if "extra" in bioconda_data and "identifiers" in bioconda_data["extra"]:
+    if bioconda_data.get("extra") and "identifiers" in bioconda_data["extra"]:
         for id in bioconda_data["extra"]["identifiers"]:
             if not id.lower().startswith("biotools:") and not id.lower().startswith(
                 "doi:"
@@ -124,7 +116,7 @@ def getMaintainers(bioconda_data) -> list:
     Get Maintainers from the bioconda data.
     """
     res = []
-    if "extra" in bioconda_data and "recipe-maintainers" in bioconda_data["extra"]:
+    if bioconda_data.get("extra") and "recipe-maintainers" in bioconda_data["extra"]:
         res.extend(bioconda_data["extra"]["recipe-maintainers"])
     if len(res) > 0:
         return res
@@ -149,6 +141,7 @@ def rdfize(data) -> Graph:
 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix schema: <http://schema.org/> .
+@prefix doi: <https://doi.org/> .
 """
 
     triples = ""
@@ -164,7 +157,7 @@ def rdfize(data) -> Graph:
     version = None
 
     ## Optional
-    code_repository = url
+    # code_repository = url
     download_urls = getDownloadUrl(data)
     biotools_id = getBiotoolsId(data)
     other_identifier = getIdentifiers(data)
@@ -215,12 +208,12 @@ def rdfize(data) -> Graph:
             # triples += f'{package_uri} rdf:type schema:SoftwareSourceCode .\n'
 
             ## Minimum
-            triples += f'{package_uri} schema:conformsTo "https://bioschemas.org/profiles/ComputationalTool/1.0-RELEASE" .\n'
+            triples += f"{package_uri} schema:conformsTo <https://bioschemas.org/profiles/ComputationalTool/1.0-RELEASE> .\n"
             if description:
                 triples += f'{package_uri} schema:description "{description}" .\n'
             triples += f'{package_uri} schema:name "{name}" .\n'
-            if url:
-                triples += f'{package_uri} schema:url "{url}" .\n'
+            if url and validators.url(url):
+                triples += f"{package_uri} schema:url <{url}> .\n"
 
             ## Recommended
 
@@ -232,7 +225,7 @@ def rdfize(data) -> Graph:
 
             if citation:
                 for doi in citation:
-                    triples += f'{package_uri} schema:citation "{doi}" .\n'
+                    triples += f"{package_uri} schema:citation <{doi}> .\n"
 
             # featureList
 
@@ -246,31 +239,29 @@ def rdfize(data) -> Graph:
 
             # applicationSuite
 
-            if code_repository:
-                triples += (
-                    f'{package_uri} schema:codeRepository "{code_repository}" .\n'
-                )
+            # if code_repository:
+            #     triples += f'{package_uri} schema:codeRepository "{code_repository}" .\n'
 
             # contributor ## available: recipe-maintainer in extra
             # discussionUrl
 
             if download_urls:
                 for url in download_urls:
-                    # if urlExists(url):
-                    triples += f"{package_uri} schema:downloadUrl <{url}> .\n"
+                    if validators.url(url):
+                        triples += f"{package_uri} schema:downloadUrl <{url}> .\n"
 
             # funder
             # hasPart
 
             if biotools_id:
-                triples += f"{package_uri} schema:identifier <{biotools_id}> .\n"
+                triples += f"{package_uri} schema:identifier {biotools_id} .\n"
                 # triples += f'{package_uri} schema:isBasedOn biotools:{biotools_id} .\n'
 
-            triples += f"{package_uri} schema:identifier <bioconda:{name}> .\n"
+            triples += f"{package_uri} schema:identifier bioconda:{name} .\n"
 
             if other_identifier:
                 for id in other_identifier:
-                    triples += f'{package_uri} schema:identifier "{id}" .\n'
+                    triples += f'{package_uri} schema:identifier "{id}" .\n'  ## string for now - ex. "usegalaxy-eu:adapter_removal"
 
             # input
             # isAccessibleForFree
@@ -288,8 +279,7 @@ def rdfize(data) -> Graph:
 
             # softwareAddOn
 
-            if software_help:
-                # if urlExists(software_help):
+            if software_help and validators.url(software_help):
                 triples += f"{package_uri} schema:softwareHelp <{software_help}> .\n"
 
             # thumbnailsUrl
@@ -305,9 +295,7 @@ def rdfize(data) -> Graph:
 
             if dependencies:
                 for dependency in dependencies:
-                    triples += (
-                        f'{package_uri} schema:softwareRequirements "{dependency}" .\n'
-                    )
+                    triples += f"{package_uri} schema:softwareRequirements bioconda:{dependency} .\n"
 
             g = Graph()
             g.parse(data=prefix + "\n" + triples, format="turtle")
@@ -324,7 +312,8 @@ def rdfize(data) -> Graph:
 
 def get_bioconda_files_in_repo():
     tools = []
-    tools.extend(glob.glob("../../content/data/*/bioconda_*.yaml"))
+    # for data_file in glob.glob("../../content/data/*/bioconda_*.yaml"):
+    tools.extend(glob.glob("../../content/imports/bioconda/bioconda_*.yaml"))
     return tools
 
 
@@ -397,20 +386,18 @@ def process_tools(rdf_graph):
             )
             tool_id = tool_name
 
-        biotools_id = getBiotoolsId(tool)
-        if biotools_id:
-            tpe_id = biotools_id.lower().split("biotools:", 1)[-1]
-        else:
-            print(
-                f"WARNING: no biotools id found for {tool_file}, using bioconda id to create data directory instead."
-            )
-            tpe_id = tool_id
+        # biotools_id = getBiotoolsId(tool)
+        # if biotools_id:
+        #     tpe_id = biotools_id.lower().split("biotools:", 1)[-1]
+        # else:
+        #     print(f"WARNING: no biotools id found for {tool_file}, using bioconda id to create data directory instead.")
+        #     tpe_id = tool_id
 
-        directory = os.path.join("..", "..", "content", "data", tpe_id)
+        # directory = os.path.join("..", "..", "content", "data", tpe_id)
 
-        if not os.path.exists(directory):
-            print(f"WARNING: Directory {directory} does not exist for {tool_id}.")
-            continue
+        # if not os.path.exists(directory):
+        #     print(f"WARNING: Directory {directory} does not exist for {tool_id}.")
+        #     continue
 
         ## generate bioconda TTL file
 
@@ -479,8 +466,8 @@ if __name__ == "__main__":
 
     generate_dump(directory)
 
-    for tool_id in tool_warnings:
-        print(f"WARNING: No graph generated for tool {tool_id}: formatting error.")
+    # for tool_id in tool_warnings:
+    # print(f"WARNING: No graph generated for tool {tool_id}: formatting error.")
 
     print(
         f"{len(tool_warnings)} tools could not be processed due to formatting errors."

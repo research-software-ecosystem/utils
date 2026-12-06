@@ -7,6 +7,8 @@ import os
 import requests
 from boltons.iterutils import remap
 
+logger = logging.getLogger(__name__)
+
 HEADERS = {"Content-Type": "application/json", "Accept": "application/json"}
 HOST = "https://bio.tools"
 TOOL_API_URL = f"{HOST}/api/tool/"
