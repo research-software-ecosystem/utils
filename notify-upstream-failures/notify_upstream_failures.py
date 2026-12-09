@@ -79,6 +79,10 @@ SOURCES = {
             ),
         ],
     ),
+    "tess": (
+        "TeSS",
+        ["https://tess.elixir-europe.org/materials.json?per_page=1&page=1"],
+    ),
 }
 
 LABEL = "upstream-outage"
