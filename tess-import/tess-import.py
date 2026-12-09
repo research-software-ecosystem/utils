@@ -2,6 +2,7 @@ import argparse
 import glob
 import json
 import os
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -11,6 +12,13 @@ import requests
 
 TESS_BASE = "https://tess.elixir-europe.org"
 PER_PAGE = 100
+MAX_ATTEMPTS = 3
+# Worth retrying: rate limiting and server-side errors. Anything else (e.g. a
+# 404 for a material deleted since the list was fetched) will not go away.
+RETRY_STATUSES = {429, 500, 502, 503, 504}
+# Refuse to replace the import when more materials than this could not be
+# fetched: the content repo would commit the removal of their files.
+MAX_SKIPPED_FRACTION = 0.02
 
 # One requests.Session per thread: a Session is not guaranteed thread-safe,
 # but each of the 5 detail-fetch workers reusing its own keeps TLS connections
@@ -33,19 +41,42 @@ def clean(data_base="."):
         os.remove(import_file)
 
 
-def fetch_page(page):
-    url = f"{TESS_BASE}/materials.json?per_page={PER_PAGE}&page={page}"
-    for attempt in range(3):
+class FetchError(Exception):
+    pass
+
+
+def get_json(url, headers=None):
+    """GET url and return its JSON body.
+
+    Connection errors, 429/5xx responses and non-JSON bodies (e.g. an HTML
+    error page served with 200) are retried; FetchError is raised once the
+    last attempt fails, or straight away for any other HTTP status.
+    """
+    for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
-            resp = get_session().get(url, timeout=30)
-            resp.raise_for_status()
-            return resp.json()
+            resp = get_session().get(url, timeout=30, headers=headers)
         except requests.RequestException as e:
-            if attempt == 2:
-                raise
-            print(f"  retrying list fetch page {page} ({e})")
-            time.sleep(2 * (attempt + 1))
-    return []
+            reason = str(e)
+        else:
+            if resp.ok:
+                try:
+                    return resp.json()
+                except ValueError:
+                    reason = "response is not JSON"
+            elif resp.status_code in RETRY_STATUSES:
+                reason = f"HTTP {resp.status_code}"
+            else:
+                raise FetchError(f"HTTP {resp.status_code}")
+        if attempt == MAX_ATTEMPTS:
+            raise FetchError(reason)
+        print(f"  retrying {url} ({reason})")
+        time.sleep(2 * attempt)
+
+
+def fetch_page(page):
+    # A list page that cannot be fetched aborts the run: carrying on would
+    # silently drop every material on it.
+    return get_json(f"{TESS_BASE}/materials.json?per_page={PER_PAGE}&page={page}")
 
 
 def fetch_all_materials(max_items=None):
@@ -69,20 +100,15 @@ def fetch_all_materials(max_items=None):
 
 
 def fetch_detail(material_id):
-    url = f"{TESS_BASE}/materials/{material_id}"
-    for attempt in range(3):
-        try:
-            resp = get_session().get(
-                url, timeout=30, headers={"Accept": "application/json"}
-            )
-            resp.raise_for_status()
-            return resp.json()
-        except requests.RequestException as e:
-            if attempt == 2:
-                raise
-            print(f"  retrying detail fetch for material {material_id} ({e})")
-            time.sleep(2 * (attempt + 1))
-    return None
+    """Return the detail record of a material, or None if it cannot be fetched."""
+    try:
+        return get_json(
+            f"{TESS_BASE}/materials/{material_id}",
+            headers={"Accept": "application/json"},
+        )
+    except FetchError as e:
+        print(f"  WARNING: skipping material {material_id}: {e}")
+        return None
 
 
 def extract_tool_uri(url):
@@ -140,7 +166,7 @@ def build_entry(list_item, detail):
         # The numeric TeSS id is the persistent identifier; slugs are derived
         # from titles and can change when a material is renamed.
         "id": int(list_item["id"]),
-        "slug": (detail or {}).get("slug", ""),
+        "slug": detail_fields.get("slug", ""),
         "url": detail_fields.get("url") or list_item.get("url", ""),
         "tess_url": list_item.get("url", ""),
         "title": list_item.get("title", ""),
@@ -163,8 +189,15 @@ def build_entry(list_item, detail):
         "status": detail_fields.get("status", ""),
         "syllabus": detail_fields.get("syllabus", ""),
         "learning_objectives": detail_fields.get("learning_objectives", ""),
-        "date_created": list_item.get("remote_created_date", ""),
-        "date_updated": list_item.get("remote_updated_date", ""),
+        # remote_*_date in the list record is almost always null. Fall back to
+        # the date TeSS registered the material, never to updated_at: TeSS
+        # touches that on every reindex, which would churn every file daily.
+        "date_created": detail_fields.get("date_created")
+        or list_item.get("remote_created_date")
+        or (detail_fields.get("created_at") or "")[:10],
+        "date_updated": detail_fields.get("date_modified")
+        or list_item.get("remote_updated_date")
+        or "",
     }
 
 
@@ -184,6 +217,7 @@ def retrieve(max_items=None, data_base=".", test_mode=False):
     stat_unique_tools = set()
     stat_resource_types = {}
     stat_nodes = {}
+    skipped = []
 
     print("Fetching details...")
     with ThreadPoolExecutor(max_workers=5) as executor:
@@ -193,6 +227,9 @@ def retrieve(max_items=None, data_base=".", test_mode=False):
         for future in as_completed(future_map):
             list_item = future_map[future]
             detail = future.result()
+            if detail is None:
+                skipped.append(list_item["id"])
+                continue
 
             entry = build_entry(list_item, detail)
             all_entries.append(entry)
@@ -202,18 +239,31 @@ def retrieve(max_items=None, data_base=".", test_mode=False):
                 tool_to_material_ids.setdefault(tool_name, []).append(entry["id"])
 
             # Stats: resource type
-            rt_list = detail.get("resource_type", []) if detail else []
+            rt_list = detail.get("resource_type", [])
             for rt in rt_list:
                 rt_str = str(rt)
                 stat_resource_types[rt_str] = stat_resource_types.get(rt_str, 0) + 1
 
             # Stats: source node
-            node_list = detail.get("nodes", []) if detail else []
+            node_list = detail.get("nodes", [])
             for node in node_list:
                 node_name = node.get("name", "unknown")
                 stat_nodes[node_name] = stat_nodes.get(node_name, 0) + 1
 
-    # All fetches succeeded: only now replace the previous import.
+    if skipped:
+        fraction = len(skipped) / len(all_items)
+        print(
+            f"WARNING: {len(skipped)} of {len(all_items)} materials could not be "
+            f"fetched ({fraction:.1%}): {sorted(skipped)}"
+        )
+        if fraction > MAX_SKIPPED_FRACTION:
+            sys.exit(
+                f"aborting: more than {MAX_SKIPPED_FRACTION:.0%} of materials are "
+                "missing, so replacing the import would delete data that is "
+                "still on TeSS"
+            )
+
+    # Fetching is done: only now replace the previous import.
     if test_mode:
         print(f"Test mode: writing under {out_base}/, existing files untouched")
     else:
