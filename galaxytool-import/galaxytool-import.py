@@ -2,6 +2,7 @@ import glob
 import json
 import os
 import sys
+import time
 
 import requests
 
@@ -10,6 +11,47 @@ from common.metadata import normalize_version_fields
 
 GALAXY_ALL_TOOLS_METADATA = "https://raw.githubusercontent.com/galaxyproject/galaxy_codex/refs/heads/main/communities/all/resources/tools.json"
 GALAXY_ALL_WORKFLOWS_METADATA = "https://raw.githubusercontent.com/galaxyproject/galaxy_codex/refs/heads/main/communities/all/resources/workflows.json"
+
+# raw.githubusercontent.com answers with an HTML error page now and then; the
+# weekly import of 27 December 2026 got one and died with a JSONDecodeError
+# because the status code was never checked.
+TIMEOUT = (10, 60)  # (connect, read)
+RETRY_ATTEMPTS = 5
+RETRY_BACKOFF = 4  # seconds, doubling: 4, 8, 16, 32
+RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+
+
+def get_json_with_retries(url, description):
+    """GET a JSON document, retrying transient failures with exponential backoff.
+
+    A 4xx answer is not retried. Once the attempts are exhausted the script
+    exits non-zero: clean() has already removed the previous import by then,
+    and the caller must not commit that deletion.
+    """
+    for attempt in range(1, RETRY_ATTEMPTS + 1):
+        try:
+            response = requests.get(url, timeout=TIMEOUT)
+            if response.status_code not in RETRY_STATUSES:
+                response.raise_for_status()
+                return response.json()
+            reason = f"HTTP {response.status_code}"
+        except requests.HTTPError as exc:
+            raise SystemExit(f"failed to retrieve {description}: {exc}") from exc
+        except requests.RequestException as exc:
+            reason = str(exc) or type(exc).__name__
+
+        if attempt == RETRY_ATTEMPTS:
+            break
+        delay = RETRY_BACKOFF * 2 ** (attempt - 1)
+        print(f"{description} failed ({reason}); retrying in {delay}s")
+        time.sleep(delay)
+
+    raise SystemExit(
+        f"failed to retrieve {description} after {RETRY_ATTEMPTS} attempts: "
+        f"{reason}; clean() has already removed the previous import, so exiting "
+        "non-zero to keep the caller from committing the deletion of every "
+        "galaxy file"
+    )
 
 
 def clean():
@@ -25,11 +67,10 @@ def retrieve():
     in the right folders
     """
 
-    response = requests.get(GALAXY_ALL_WORKFLOWS_METADATA)
-    workflow_entry = json.loads(response.text)
-
-    response = requests.get(GALAXY_ALL_TOOLS_METADATA)
-    entry = json.loads(response.text)
+    workflow_entry = get_json_with_retries(
+        GALAXY_ALL_WORKFLOWS_METADATA, "galaxy workflows metadata"
+    )
+    entry = get_json_with_retries(GALAXY_ALL_TOOLS_METADATA, "galaxy tools metadata")
     nb_tools = 1
 
     galaxy_directory = os.path.join("imports", "galaxy")

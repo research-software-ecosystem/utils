@@ -3,15 +3,51 @@
 # from matplotlib.pylab import rint
 # import yaml
 import json
+import time
 
 # from rdflib import ConjunctiveGraph
 import requests
 from rdflib import Graph
 
+# Graph.parse(<url>) does a single plain urlopen, so an HTTP 503 from GitHub
+# for EDAM_dev.owl (as on 27 December 2026) fails the whole dump.
+TIMEOUT = (10, 120)  # (connect, read)
+RETRY_ATTEMPTS = 5
+RETRY_BACKOFF = 4  # seconds, doubling: 4, 8, 16, 32
+RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+
+
+def get_with_retries(url, description):
+    """GET a URL and return the response body, retrying transient failures
+    with exponential backoff. A 4xx answer is not retried.
+    """
+    for attempt in range(1, RETRY_ATTEMPTS + 1):
+        try:
+            response = requests.get(url, timeout=TIMEOUT)
+            if response.status_code not in RETRY_STATUSES:
+                response.raise_for_status()
+                return response.content
+            reason = f"HTTP {response.status_code}"
+        except requests.HTTPError as exc:
+            raise SystemExit(f"failed to retrieve {description}: {exc}") from exc
+        except requests.RequestException as exc:
+            reason = str(exc) or type(exc).__name__
+
+        if attempt == RETRY_ATTEMPTS:
+            break
+        delay = RETRY_BACKOFF * 2 ** (attempt - 1)
+        print(f"{description} failed ({reason}); retrying in {delay}s")
+        time.sleep(delay)
+
+    raise SystemExit(
+        f"failed to retrieve {description} after {RETRY_ATTEMPTS} attempts: {reason}"
+    )
+
+
 edam_version = "https://github.com/edamontology/edamontology/raw/main/EDAM_dev.owl"
 
 kg = Graph()
-kg.parse(edam_version, format="xml")
+kg.parse(data=get_with_retries(edam_version, "EDAM ontology"), format="xml")
 
 
 def getEdamUrisFromLabels(edam_labels) -> list:
@@ -41,10 +77,7 @@ def getEdamUrisFromLabels(edam_labels) -> list:
 
 def get_metadata(url):
 
-    response = requests.get(url)
-    response.raise_for_status()
-
-    data = json.loads(response.text)
+    data = json.loads(get_with_retries(url, "galaxy workflows metadata"))
     return data
 
 
