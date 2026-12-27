@@ -1,13 +1,50 @@
 import glob
 import json
 import os
+import time
 from pathlib import Path
 from urllib.parse import quote
 
 import pandas as pd
+import requests
 import validators
 from rdflib import Graph
 from tabulate import tabulate
+
+# Graph.parse(<url>) does a single plain urlopen, so the HTTP 503
+# ("Backend.max_conn reached") GitHub returned for EDAM_dev.owl on
+# 27 December 2026 failed the whole bioschemas job.
+TIMEOUT = (10, 120)  # (connect, read)
+RETRY_ATTEMPTS = 5
+RETRY_BACKOFF = 4  # seconds, doubling: 4, 8, 16, 32
+RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+
+
+def get_with_retries(url, description):
+    """GET a URL and return the response body, retrying transient failures
+    with exponential backoff. A 4xx answer is not retried.
+    """
+    for attempt in range(1, RETRY_ATTEMPTS + 1):
+        try:
+            response = requests.get(url, timeout=TIMEOUT)
+            if response.status_code not in RETRY_STATUSES:
+                response.raise_for_status()
+                return response.content
+            reason = f"HTTP {response.status_code}"
+        except requests.HTTPError as exc:
+            raise SystemExit(f"failed to retrieve {description}: {exc}") from exc
+        except requests.RequestException as exc:
+            reason = str(exc) or type(exc).__name__
+
+        if attempt == RETRY_ATTEMPTS:
+            break
+        delay = RETRY_BACKOFF * 2 ** (attempt - 1)
+        print(f"{description} failed ({reason}); retrying in {delay}s")
+        time.sleep(delay)
+
+    raise SystemExit(
+        f"failed to retrieve {description} after {RETRY_ATTEMPTS} attempts: {reason}"
+    )
 
 
 def getEdamUrisFromLabels(edam_labels) -> list:
@@ -449,7 +486,7 @@ def show_stats(rdf_graph):
 if __name__ == "__main__":
     edam_version = "https://github.com/edamontology/edamontology/raw/main/EDAM_dev.owl"
     edam_kg = Graph()
-    edam_kg.parse(edam_version, format="xml")
+    edam_kg.parse(data=get_with_retries(edam_version, "EDAM ontology"), format="xml")
 
     server_table = "https://raw.githubusercontent.com/galaxyproject/galaxy_codex/refs/heads/main/sources/data/available_public_servers.csv"
     df = pd.read_table(server_table)
